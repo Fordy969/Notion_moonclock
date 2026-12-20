@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>Earth and Moon Calendar</title>
+<meta name="claude:search" content="A live Earth and Moon calendar widget. It shows the Moon orbiting Earth at its real current position and phase, with the current UK date and time, moon phase name, illumination and the next full and new moon. Dark navy design for embedding in Notion.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+  :root {
+    --bg: #0a1730;
+    --text: #dbe5ff;
+    --muted: #7f95c9;
+    box-sizing: border-box;
+  }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg); color: var(--text);
+    font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 12px; text-align: center;
+  }
+  svg { width: min(100%, 380px); height: auto; display: block; }
+  .time { font-size: clamp(30px, 8vw, 44px); font-weight: 300; letter-spacing: 0.06em; font-variant-numeric: tabular-nums; margin-top: 4px; }
+  .date { font-size: clamp(13px, 3.4vw, 16px); color: var(--muted); letter-spacing: 0.12em; text-transform: uppercase; margin-top: 4px; }
+  .phase { font-size: clamp(14px, 3.6vw, 17px); margin-top: 10px; }
+  .next { font-size: clamp(12px, 3.1vw, 14px); color: var(--muted); margin-top: 4px; }
+</style>
+</head>
+<body>
+<svg id="sky" viewBox="-100 -100 200 200" role="img" aria-label="Live Earth and Moon positions">
+  <defs>
+    <radialGradient id="glow"><stop offset="0%" stop-color="#5fa8ff" stop-opacity="0.35"/><stop offset="100%" stop-color="#5fa8ff" stop-opacity="0"/></radialGradient>
+  </defs>
+</svg>
+<div class="time" id="time">--:--:--</div>
+<div class="date" id="date"></div>
+<div class="phase" id="phase"></div>
+<div class="next" id="next"></div>
+
+<script>
+(function () {
+  var NS = "http://www.w3.org/2000/svg";
+  var svg = document.getElementById("sky");
+  function el(parent, name, attrs) {
+    var e = document.createElementNS(NS, name);
+    for (var k in attrs) e.setAttribute(k, attrs[k]);
+    parent.appendChild(e);
+    return e;
+  }
+
+  var R = 72; // moon orbit radius (not to scale)
+
+  // Faint stars
+  var seed = 7;
+  function rnd() { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }
+  for (var s = 0; s < 40; s++) {
+    var sa = rnd() * 6.283, sr = 20 + rnd() * 78;
+    el(svg, "circle", { cx: sr * Math.cos(sa), cy: sr * Math.sin(sa), r: 0.35 + rnd() * 0.4, fill: "#9fb4ea", opacity: 0.35 });
+  }
+
+  // Orbit and phase ticks
+  el(svg, "circle", { cx: 0, cy: 0, r: R, fill: "none", stroke: "#25407a", "stroke-width": 0.6 });
+  for (var i = 0; i < 8; i++) {
+    var a = i * Math.PI / 4;
+    el(svg, "line", { x1: (R - 2.5) * Math.cos(a), y1: (R - 2.5) * Math.sin(a), x2: (R + 2.5) * Math.cos(a), y2: (R + 2.5) * Math.sin(a), stroke: "#3a5aa8", "stroke-width": 0.8 });
+  }
+
+  // Sunlight arrows from the right
+  for (var j = -1; j <= 1; j++) {
+    var y = j * 12;
+    el(svg, "line", { x1: 98, y1: y, x2: 86, y2: y, stroke: "#ffc83d", "stroke-width": 0.8, opacity: 0.8 });
+    el(svg, "path", { d: "M86 " + (y - 1.8) + " L82.5 " + y + " L86 " + (y + 1.8) + " Z", fill: "#ffc83d", opacity: 0.8 });
+  }
+
+  // A body with a dark disc and a lit half facing the sun (right side)
+  function body(r, dark, lit) {
+    var g = el(svg, "g", {});
+    el(g, "circle", { cx: 0, cy: 0, r: r, fill: dark });
+    el(g, "path", { d: "M0 " + (-r) + " A" + r + " " + r + " 0 0 1 0 " + r + " Z", fill: lit });
+    el(g, "circle", { cx: 0, cy: 0, r: r, fill: "none", stroke: "#5b74b8", "stroke-width": 0.4 });
+    return g;
+  }
+
+  el(svg, "circle", { cx: 0, cy: 0, r: 34, fill: "url(#glow)" });
+  body(16, "#10264f", "#4f9bff");
+  var moon = body(7.5, "#1a2a4d", "#e8ecf5");
+
+  var SYN = 29.530588853;
+  var rad = Math.PI / 180;
+
+  // Elongation of the Moon from the Sun (degrees) with the main corrections
+  function elongation(date) {
+    var d = date.getTime() / 86400000 - 10957.5; // days since J2000
+    var D = 297.8502 + 12.190749 * d;
+    var Mm = 134.9634 + 13.064993 * d;
+    var Ms = 357.5291 + 0.98560028 * d;
+    var e = D + 6.289 * Math.sin(Mm * rad) - 1.274 * Math.sin((2 * D - Mm) * rad) + 0.658 * Math.sin(2 * D * rad) - 1.915 * Math.sin(Ms * rad);
+    return ((e % 360) + 360) % 360;
+  }
+
+  function phaseName(e) {
+    var names = ["New Moon", "Waxing Crescent", "First Quarter", "Waxing Gibbous", "Full Moon", "Waning Gibbous", "Last Quarter", "Waning Crescent"];
+    return names[Math.floor(((e + 22.5) % 360) / 45)];
+  }
+
+  var tz = "Europe/London";
+  var timeFmt = new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+  var dateFmt = new Intl.DateTimeFormat("en-GB", { timeZone: tz, weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  var shortFmt = new Intl.DateTimeFormat("en-GB", { timeZone: tz, weekday: "short", day: "numeric", month: "short" });
+  var zoneFmt = new Intl.DateTimeFormat("en-GB", { timeZone: tz, timeZoneName: "short" });
+
+  function zoneName(d) {
+    var p = zoneFmt.formatToParts(d);
+    for (var i = 0; i < p.length; i++) if (p[i].type === "timeZoneName") return p[i].value;
+    return "UK";
+  }
+
+  function tick() {
+    var now = new Date();
+    var e = elongation(now);
+    moon.setAttribute("transform", "translate(" + (R * Math.cos(e * rad)).toFixed(2) + " " + (-R * Math.sin(e * rad)).toFixed(2) + ")");
+
+    document.getElementById("time").textContent = timeFmt.format(now);
+    document.getElementById("date").textContent = dateFmt.format(now) + " \u00B7 " + zoneName(now);
+
+    var illum = Math.round((1 - Math.cos(e * rad)) / 2 * 100);
+    document.getElementById("phase").textContent = phaseName(e) + " \u00B7 " + illum + "% lit";
+
+    var toFull = (((180 - e) % 360 + 360) % 360) / 360 * SYN;
+    var toNew = (((360 - e) % 360 + 360) % 360) / 360 * SYN;
+    var full = new Date(now.getTime() + toFull * 86400000);
+    var nw = new Date(now.getTime() + toNew * 86400000);
+    document.getElementById("next").textContent = "Next full moon " + shortFmt.format(full) + " \u00B7 Next new moon " + shortFmt.format(nw);
+  }
+  tick();
+  setInterval(tick, 1000);
+})();
+</script>
+</body>
+</html>
